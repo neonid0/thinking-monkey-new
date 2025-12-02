@@ -1,0 +1,81 @@
+## STEP 5: Calculate distance from index finger to face center
+import cv2 
+import mediapipe as mp
+import numpy as np
+
+mp_hands = mp.solutions.hands
+mp_face = mp.solutions.face_detection
+mp_draw = mp.solutions.drawing_utils
+
+cap = cv2.VideoCapture(0)
+
+# Load images
+normal_img = cv2.imread("src/monkey-normal.jpg")
+think_img = cv2.imread("src/monkey-thinking.jpg")
+know_img = cv2.imread("src/monkey-knowing.jpg")
+current_img = normal_img
+
+cv2.namedWindow("Monkey State", cv2.WINDOW_NORMAL)
+cv2.resizeWindow("Monkey State", 400, 400)
+
+cv2.namedWindow("Webcam Feed", cv2.WINDOW_NORMAL)
+cv2.resizeWindow("Webcam Feed", 640, 480)
+
+with (
+    mp_hands.Hands(max_num_hands=1, min_detection_confidence=0.3) as hands,
+    mp_face.FaceDetection(min_detection_confidence=0.5) as face_detector,
+):
+    while cap.isOpened():
+
+        ret, frame = cap.read()
+        if not ret:
+            break
+
+        frame = cv2.flip(frame, 1)
+        rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+
+        hand_result = hands.process(rgb)
+        face_result = face_detector.process(rgb)
+
+        if hand_result.multi_hand_landmarks:
+            for hand_landmarks in hand_result.multi_hand_landmarks:
+                mp_draw.draw_landmarks(frame, hand_landmarks, mp_hands.HAND_CONNECTIONS)
+
+                fingers = get_finger_status(hand_landmarks)
+                index_x, index_y = get_index_tip(hand_landmarks, frame.shape)
+
+                # Check if only index finger is up
+                only_index_up = fingers == [0, 1, 0, 0, 0]
+                only_middle_up = fingers == [0, 0, 1, 0, 0]
+                only_ring_up = fingers == [0, 0, 0, 1, 0]
+
+                # STEP5: If face is detected, calculate distance from index to face center
+                near_head = False
+                if face_result.detections:
+                    detection = face_result.detections[0]
+                    box = detection.location_data.relative_bounding_box
+                    h, w, _ = frame.shape
+                    face_center_x = int((box.xmin + box.width / 2) * w)
+                    face_center_y = int((box.ymin + box.height / 2) * h)
+                    dist = np.hypot(index_x - face_center_x, index_y - face_center_y)
+                    near_head = dist < 80  # adjust threshold
+                    cv2.circle(
+                        frame, (face_center_x, face_center_y), 8, (255, 0, 0), -1
+                    )
+                    cv2.putText(
+                        frame,
+                        f"Dist:{int(dist)}",
+                        (10, 60),
+                        cv2.FONT_HERSHEY_SIMPLEX,
+                        0.7,
+                        (255, 255, 0),
+                        2,
+                    )
+
+
+
+        cv2.imshow("Webcam Feed", frame)
+
+        cv2.imshow("Monkey State", current_img)
+
+        cv2.waitKey(1) & 0xFF
